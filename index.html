@@ -118,6 +118,9 @@
         <button id="startBtn" class="game-btn btn-glow bg-gradient-to-r from-cyan-500 to-blue-600 text-white font-bold text-xs sm:text-sm px-4 py-2 rounded-xl flex items-center gap-1.5">
             <span>▶</span> 레이스 시작
         </button>
+        <button id="pauseBtn" disabled class="game-btn bg-amber-500/85 hover:bg-amber-400 text-white font-bold text-xs sm:text-sm px-3.5 py-2 rounded-xl flex items-center gap-1 opacity-50 cursor-not-allowed">
+            <span>⏸</span> 일시정지
+        </button>
         <button id="resetBtn" class="game-btn bg-slate-700 hover:bg-slate-600 text-white font-semibold text-xs sm:text-sm px-3.5 py-2 rounded-xl flex items-center gap-1">
             <span>↻</span> 리셋
         </button>
@@ -292,14 +295,16 @@
 
         let engine, world;
         let participants = [...DEFAULT_NAMES];
-        let marbles = [];           // { body, name, color, finished, finishRank, finishTime, stuckTimer, trail }
+        let marbles = [];           // { body, name, color, finished, finishRank, finishTime, stuckTimer, liveRank }
         let staticVisuals = [];     // 네온 벽면/도형 렌더링 데이터
-        let rotatingBodies = [];    // { body, speed, type, color, length, width }
+        let rotatingBodies = [];    // { body, speed, color, length, thickness, isCross }
         let bumpers = [];           // { body, radius, color, hitGlow }
         let startGate = null;       // 출발 차단막 물리 객체
         let particles = [];         // 충돌 이펙트 파티클
 
         let raceState = 'READY';    // 'READY' | 'RACING' | 'FINISHED'
+        let isPaused = false;       // 일시정지 상태
+        let pauseStartTime = 0;     // 일시정지 시작 시각 (타이머 보정용)
         let raceStartTime = 0;
         let raceElapsed = 0;
         let finishedCount = 0;
@@ -574,9 +579,12 @@
                     addPeg(startX + c * spacing, py, 8, '#22d3ee', false);
                 }
             }
-            // 구간 1 하단 추가 범퍼 (갈림길 진입 전 방향 분산)
-            addPeg(340, 1005, 18, '#f472b6', true);
-            addPeg(660, 1005, 18, '#fbbf24', true);
+            // 구간 1 중간 및 하단 추가 범퍼 (초반부터 튕김 변수 극대화)
+            addPeg(295, 775, 17, '#38bdf8', true);
+            addPeg(705, 775, 17, '#38bdf8', true);
+            addPeg(340, 1005, 19, '#f472b6', true);
+            addPeg(500, 1025, 18, '#34d399', true);
+            addPeg(660, 1005, 19, '#fbbf24', true);
 
             // =================================================================
             // [구간 2] 네온 다이아몬드 & 삼각 갈림길 (스크린샷 메인 구간 재현!) (y: 1080 ~ 2250)
@@ -601,14 +609,18 @@
 
             // 갈림길 하단 보조 핀 & 범퍼 (통로를 막지 않는 위치에 배치)
             addPeg(215, 1740, 18, '#f472b6', true);
+            addPeg(120, 1870, 17, '#34d399', true);
             addPeg(535, 1790, 18, '#fbbf24', true);
             addPeg(750, 1450, 18, '#38bdf8', true);
+            addPeg(600, 1690, 17, '#fb7185', true);
             addPeg(425, 2110, 18, '#a78bfa', true);
+            addPeg(295, 2110, 17, '#38bdf8', true);
+            addPeg(575, 2110, 17, '#fbbf24', true);
             addPeg(490, 2000, 9, '#38bdf8', false);
             addPeg(240, 1960, 9, '#38bdf8', false);
 
             // =================================================================
-            // [구간 3] 회전 풍차 & 물레방아 존 (틈새 최소화 -> 100% 거쳐서 통과!) (y: 2240 ~ 3350)
+            // [구간 3] 회전 풍차 & 물레방아 존 (틈새 최소화 -> 100% 거쳐서 통과!) (y: 2240 ~ 3320)
             // =================================================================
             addWallSegment(260, 2240, 140, 2420);
             addWallSegment(740, 2240, 860, 2420);
@@ -620,43 +632,54 @@
             addSpinner(500, 2580, 216, 12, -0.032, '#f472b6', true);
             addSpinner(732, 2580, 216, 12, 0.032, '#00f0ff', true);
 
+            // 1열과 2열 물레방아 사이 보조 범퍼
+            addPeg(500, 2755, 17, '#34d399', true);
+
             // 2열 대형 물레방아 2개 (벽 및 구조물 사이 간격 8~18px < 공 지름 26px -> 100% 접촉!)
             addSpinner(326, 2940, 330, 13, -0.025, '#fbbf24', true);
             addSpinner(674, 2940, 330, 13, 0.025, '#a78bfa', true);
 
-            // 물레방아 하단 범퍼 3개 배치
-            addPeg(260, 3220, 18, '#f472b6', true);
-            addPeg(500, 3230, 22, '#facc15', true);
-            addPeg(740, 3220, 18, '#38bdf8', true);
+            // 물레방아 하단 범퍼 5개 배치
+            addPeg(235, 3210, 18, '#f472b6', true);
+            addPeg(370, 3260, 17, '#34d399', true);
+            addPeg(500, 3205, 22, '#facc15', true);
+            addPeg(630, 3260, 17, '#a78bfa', true);
+            addPeg(765, 3210, 18, '#38bdf8', true);
 
             // =================================================================
             // [구간 4] 핀볼 범퍼 아레나 (y: 3320 ~ 4380)
             // =================================================================
-            // 좌우 외벽 빈틈 없이 완전 밀폐 (이탈 방지)
-            addWallSegment(140, 3320, 200, 3520);
-            addWallSegment(200, 3520, 110, 3860);
-            addWallSegment(860, 3320, 800, 3520);
-            addWallSegment(800, 3520, 890, 3860);
-            addWallSegment(110, 3860, 110, 4380);
-            addWallSegment(890, 3860, 890, 4380);
+            // 좌우 외벽 완전 밀폐 연결 (이탈 완벽 차단)
+            addWallSegment(140, 3320, 110, 3480);
+            addWallSegment(860, 3320, 890, 3480);
+            addWallSegment(110, 3480, 110, 4380);
+            addWallSegment(890, 3480, 890, 4380);
 
-            // 범퍼 대폭 증설 (14개 배치, 카오스 모드면 더 크게)
-            const bumperRadius = trackStyle === 'chaos' ? 28 : 23;
+            // 범퍼 대폭 증설 (22개 배치, 카오스 모드면 더 크게)
+            const bumperRadius = trackStyle === 'chaos' ? 27 : 22;
             const bumperPositions = [
-                { x: 500, y: 3420, c: '#34d399' },
-                { x: 330, y: 3530, c: '#f472b6' },
-                { x: 670, y: 3530, c: '#f472b6' },
-                { x: 235, y: 3690, c: '#38bdf8' },
-                { x: 500, y: 3670, c: '#fbbf24' },
-                { x: 765, y: 3690, c: '#38bdf8' },
-                { x: 350, y: 3830, c: '#a78bfa' },
-                { x: 650, y: 3830, c: '#a78bfa' },
-                { x: 215, y: 3960, c: '#fb7185' },
-                { x: 500, y: 3950, c: '#34d399' },
-                { x: 785, y: 3960, c: '#fb7185' },
-                { x: 370, y: 4120, c: '#fbbf24' },
-                { x: 630, y: 4120, c: '#fbbf24' },
-                { x: 500, y: 4280, c: '#38bdf8' }
+                { x: 500, y: 3405, c: '#34d399' },
+                { x: 320, y: 3505, c: '#f472b6' },
+                { x: 680, y: 3505, c: '#f472b6' },
+                { x: 430, y: 3600, c: '#fb7185' },
+                { x: 570, y: 3600, c: '#fb7185' },
+                { x: 230, y: 3695, c: '#38bdf8' },
+                { x: 500, y: 3715, c: '#fbbf24' },
+                { x: 770, y: 3695, c: '#38bdf8' },
+                { x: 345, y: 3825, c: '#a78bfa' },
+                { x: 655, y: 3825, c: '#a78bfa' },
+                { x: 210, y: 3945, c: '#fb7185' },
+                { x: 430, y: 3930, c: '#34d399' },
+                { x: 570, y: 3930, c: '#34d399' },
+                { x: 790, y: 3945, c: '#fb7185' },
+                { x: 310, y: 4065, c: '#38bdf8' },
+                { x: 500, y: 4050, c: '#f472b6' },
+                { x: 690, y: 4065, c: '#38bdf8' },
+                { x: 380, y: 4195, c: '#fbbf24' },
+                { x: 620, y: 4195, c: '#fbbf24' },
+                { x: 335, y: 4325, c: '#a78bfa' },
+                { x: 500, y: 4310, c: '#38bdf8' },
+                { x: 665, y: 4325, c: '#a78bfa' }
             ];
             bumperPositions.forEach(bp => addPeg(bp.x, bp.y, bumperRadius, bp.c, true));
 
@@ -682,15 +705,21 @@
                 const bx = 235 + i * 105;
                 addWallSegment(bx - 22, 4630, bx + 22, 4570, 12, '#22d3ee', '#06b6d4', 0.65);
             }
+            // 1차와 2차 슬랜트 사이 범퍼 2개 추가
+            addPeg(340, 4690, 16, '#34d399', true);
+            addPeg(660, 4690, 16, '#34d399', true);
+
             // 2차 슬랜트 바 행 (왼쪽 기울기 \\\\\)
             for (let i = 0; i < 5; i++) {
                 const bx = 285 + i * 105;
                 addWallSegment(bx - 24, 4740, bx + 24, 4805, 12, '#22d3ee', '#06b6d4', 0.65);
             }
-            // 슬랜트 하단 추가 범퍼 3개
-            addPeg(250, 4865, 17, '#f472b6', true);
-            addPeg(500, 4865, 17, '#fbbf24', true);
-            addPeg(750, 4865, 17, '#f472b6', true);
+            // 슬랜트 하단 추가 범퍼 5개
+            addPeg(235, 4865, 17, '#f472b6', true);
+            addPeg(370, 4875, 16, '#38bdf8', true);
+            addPeg(500, 4865, 18, '#fbbf24', true);
+            addPeg(630, 4875, 16, '#38bdf8', true);
+            addPeg(765, 4865, 17, '#f472b6', true);
 
             // 회전 블레이드 4개 (역전 찬스!)
             for (let i = 0; i < 4; i++) {
@@ -708,6 +737,9 @@
                     addPeg(startX + c * spacing, py, 7, '#22d3ee', false);
                 }
             }
+            // 플링코 하단 보조 범퍼 2개
+            addPeg(240, 5330, 16, '#fb7185', true);
+            addPeg(760, 5330, 16, '#fb7185', true);
 
             // 결승 깔때기 직전 상단 대형 물레방아 2개 추가 (막판 순위 대격변 구간!)
             addSpinner(335, 5445, 290, 13, 0.024, '#38bdf8', true);
@@ -720,10 +752,10 @@
             addWallSegment(160, 5520, 462, 5940);
             addWallSegment(840, 5520, 538, 5940);
 
-            // 상단 물레방아와 최종 물레방아 사이 범퍼 3개 (튕김 + 중앙 직통 차단)
-            addPeg(325, 5615, 17, '#a78bfa', true);
-            addPeg(500, 5585, 19, '#f472b6', true);
-            addPeg(675, 5615, 17, '#a78bfa', true);
+            // 상단 물레방아와 최종 물레방아 사이 범퍼 3개 (경사벽과 충분한 간격을 두어 무한 왕복 차단)
+            addPeg(370, 5610, 16, '#a78bfa', true);
+            addPeg(500, 5580, 18, '#f472b6', true);
+            addPeg(630, 5610, 16, '#a78bfa', true);
 
             // 마지막 대형 4날개 물레방아 (크기 대폭 확대 -> 최종 역전 관문!)
             addSpinner(500, 5740, 220, 13, 0.024, '#fbbf24', true);
@@ -772,7 +804,7 @@
                 const body = Bodies.circle(x, y, BALL_RADIUS, {
                     restitution: 0.56,
                     friction: 0.012,
-                    frictionAir: 0.0065,
+                    frictionAir: 0.0085,
                     density: 0.004,
                     label: 'marble'
                 });
@@ -786,7 +818,12 @@
                     finished: false,
                     finishRank: null,
                     finishTime: 0,
-                    stuckTimer: 0
+                    stuckTimer: 0,
+                    maxY: y,
+                    noProgressTimer: 0,
+                    recentBumperHits: 0,
+                    lastBumperHitTime: 0,
+                    liveRank: slot + 1
                 };
                 body._marbleRef = marbleObj;
                 World.add(world, body);
@@ -803,12 +840,14 @@
             }
 
             engine = Engine.create({
-                gravity: { x: 0, y: 0.44 }
+                gravity: { x: 0, y: 0.33 }
             });
             world = engine.world;
 
             particles = [];
             raceState = 'READY';
+            isPaused = false;
+            pauseStartTime = 0;
             raceElapsed = 0;
             finishedCount = 0;
             finishList = [];
@@ -826,11 +865,35 @@
                     const marbleBody = bodyA.label === 'marble' ? bodyA : (bodyB.label === 'marble' ? bodyB : null);
 
                     if (bumperBody && marbleBody) {
-                        // 범퍼 강하게 튕겨내기 + 네온 플래시 (느린 템포에 맞춘 탄성)
+                        // 범퍼 연속 충돌 시 반발력을 점진적으로 감쇠해 경사로-범퍼 무한 왕복 방지
+                        const mRef = marbleBody._marbleRef;
+                        const nowMs = performance.now();
+                        let bouncePower = 6.2;
+                        let upwardLift = -1.1;
+
+                        if (mRef) {
+                            if (nowMs - mRef.lastBumperHitTime < 1800) {
+                                mRef.recentBumperHits++;
+                            } else {
+                                mRef.recentBumperHits = 1;
+                            }
+                            mRef.lastBumperHitTime = nowMs;
+
+                            if (mRef.recentBumperHits >= 3) {
+                                // 3회 이상 연속 충돌 시 위쪽 튕김을 없애고 아래·중앙 방향으로 자연스럽게 탈출
+                                bouncePower = Math.max(2.6, 5.2 - mRef.recentBumperHits * 0.65);
+                                upwardLift = 1.2;
+                            } else if (mRef.recentBumperHits === 2) {
+                                bouncePower = 5.0;
+                                upwardLift = -0.3;
+                            }
+                        }
+
                         const dir = Vector.normalise(Vector.sub(marbleBody.position, bumperBody.position));
+                        const centerPull = (WORLD_WIDTH / 2 - marbleBody.position.x) * 0.004;
                         Body.setVelocity(marbleBody, {
-                            x: dir.x * 7.5 + (Math.random() - 0.5) * 1.5,
-                            y: dir.y * 7.5 - 1.5
+                            x: dir.x * bouncePower + (Math.random() - 0.5) * 1.4 + (mRef && mRef.recentBumperHits >= 3 ? centerPull : 0),
+                            y: dir.y * bouncePower + upwardLift
                         });
                         if (bumperBody._bumperRef) {
                             bumperBody._bumperRef.hitGlow = 1.0;
@@ -857,9 +920,45 @@
             document.getElementById('startBtn').disabled = false;
             document.getElementById('startBtn').classList.remove('opacity-50', 'cursor-not-allowed');
             document.getElementById('startBtn').classList.add('btn-glow');
+            updatePauseButtonUI();
             document.getElementById('showResultsBtn').classList.add('hidden');
             hideWinnerBanner();
             updateLiveRankingUI();
+        }
+
+        function updatePauseButtonUI() {
+            const btn = document.getElementById('pauseBtn');
+            if (raceState !== 'RACING') {
+                btn.disabled = true;
+                btn.className = 'game-btn bg-amber-500/85 hover:bg-amber-400 text-white font-bold text-xs sm:text-sm px-3.5 py-2 rounded-xl flex items-center gap-1 opacity-50 cursor-not-allowed';
+                btn.innerHTML = '<span>⏸</span> 일시정지';
+            } else if (isPaused) {
+                btn.disabled = false;
+                btn.className = 'game-btn btn-glow bg-gradient-to-r from-emerald-500 to-teal-500 text-white font-bold text-xs sm:text-sm px-3.5 py-2 rounded-xl flex items-center gap-1';
+                btn.innerHTML = '<span>▶</span> 재개';
+            } else {
+                btn.disabled = false;
+                btn.className = 'game-btn bg-amber-500/90 hover:bg-amber-400 text-white font-bold text-xs sm:text-sm px-3.5 py-2 rounded-xl flex items-center gap-1';
+                btn.innerHTML = '<span>⏸</span> 일시정지';
+            }
+        }
+
+        function togglePause() {
+            if (raceState !== 'RACING') return;
+            SoundFX.init();
+
+            if (!isPaused) {
+                isPaused = true;
+                pauseStartTime = performance.now();
+                showToast('⏸ 레이스가 일시정지되었습니다.');
+            } else {
+                isPaused = false;
+                // 일시정지된 시간만큼 출발 시각을 보정해 타이머 점프 방지
+                raceStartTime += (performance.now() - pauseStartTime);
+                lastFrameTime = performance.now();
+                showToast('▶ 레이스를 재개합니다!');
+            }
+            updatePauseButtonUI();
         }
 
         function startRace() {
@@ -883,16 +982,22 @@
             });
 
             raceState = 'RACING';
+            isPaused = false;
             raceStartTime = performance.now();
             document.getElementById('startBtn').disabled = true;
             document.getElementById('startBtn').classList.add('opacity-50', 'cursor-not-allowed');
             document.getElementById('startBtn').classList.remove('btn-glow');
+            updatePauseButtonUI();
             showToast('🚦 레이스 출발! 행운을 빕니다!');
         }
 
         function shakeBoard() {
             if (raceState !== 'RACING') {
                 showToast('레이스가 진행 중일 때 사용할 수 있습니다.');
+                return;
+            }
+            if (isPaused) {
+                showToast('일시정지 해제 후 사용할 수 있습니다.');
                 return;
             }
             SoundFX.init();
@@ -914,6 +1019,14 @@
 
         function updatePhysics(now) {
             if (!lastFrameTime) lastFrameTime = now;
+
+            // 일시정지 중에는 물리 및 타이머를 정지하고 카메라 이동만 허용
+            if (isPaused) {
+                lastFrameTime = now;
+                updateCamera();
+                return;
+            }
+
             const rawDt = Math.min(33, now - lastFrameTime);
             lastFrameTime = now;
 
@@ -929,11 +1042,12 @@
                 }
             }
 
-            // 회전 장애물 업데이트
+            // 회전 장애물 업데이트 (느려진 낙하 속도에 맞춰 회전 속도도 소폭 완화)
             for (let i = 0; i < rotatingBodies.length; i++) {
                 const rb = rotatingBodies[i];
-                Body.setAngle(rb.body, rb.body.angle + rb.speed * timeScale);
-                Body.setAngularVelocity(rb.body, rb.speed * timeScale);
+                const rotStep = rb.speed * 0.85 * timeScale;
+                Body.setAngle(rb.body, rb.body.angle + rotStep);
+                Body.setAngularVelocity(rb.body, rotStep);
             }
 
             // 3회 서브스텝으로 물리 안정성 강화 (고속 충돌 시 벽 뚫림 완벽 방지)
@@ -966,7 +1080,7 @@
                     }
 
                     // 최대 낙하 속도 제한 (천천히 떨어지며 순위 역전을 지켜볼 수 있도록 유지)
-                    const maxSpeed = 7.8;
+                    const maxSpeed = 6.0;
                     if (speed > maxSpeed) {
                         const ratio = maxSpeed / speed;
                         Body.setVelocity(m.body, { x: vel.x * ratio, y: vel.y * ratio });
@@ -995,12 +1109,38 @@
                             if (m.stuckTimer > 850) {
                                 Body.setVelocity(m.body, {
                                     x: (Math.random() - 0.5) * 5.5,
-                                    y: -2.8 - Math.random() * 2.2
+                                    y: -2.2 - Math.random() * 1.8
                                 });
                                 m.stuckTimer = 0;
                             }
                         } else {
                             m.stuckTimer = Math.max(0, m.stuckTimer - rawDt * 2);
+                        }
+
+                        // 범퍼-경사로 무한 왕복(하강 정체) 자동 감지 및 탈출
+                        if (pos.y > m.maxY + 22) {
+                            m.maxY = pos.y;
+                            m.noProgressTimer = 0;
+                        } else {
+                            m.noProgressTimer += rawDt;
+                            if (m.noProgressTimer > 3200) {
+                                // 3.2초 이상 아래로 진행 못하면 중앙·하단 방향으로 부드럽게 유도
+                                const toCenter = Math.sign(WORLD_WIDTH / 2 - pos.x) || (Math.random() < 0.5 ? -1 : 1);
+                                Body.setVelocity(m.body, {
+                                    x: toCenter * (2.6 + Math.random() * 1.6),
+                                    y: 3.4
+                                });
+                                if (m.noProgressTimer > 4800) {
+                                    // 4.8초 이상 반복 루프가 지속되면 장애물 아래쪽으로 안전하게 이동
+                                    Body.setPosition(m.body, {
+                                        x: pos.x + toCenter * 22,
+                                        y: Math.min(FINISH_Y - 40, pos.y + 38)
+                                    });
+                                    m.maxY = m.body.position.y;
+                                    m.noProgressTimer = 0;
+                                    m.recentBumperHits = 0;
+                                }
+                            }
                         }
                     }
                 }
@@ -1008,6 +1148,8 @@
                 // 모든 구슬이 완주했는지 확인
                 if (finishedCount >= marbles.length && marbles.length > 0) {
                     raceState = 'FINISHED';
+                    isPaused = false;
+                    updatePauseButtonUI();
                     updateLiveRankingUI();
                     setTimeout(() => {
                         openResultsModal();
@@ -1183,20 +1325,52 @@
             // =================================================================
             drawMinimap();
 
+            // 일시정지 상태 배지 표시
+            if (isPaused) {
+                ctx.save();
+                ctx.fillStyle = 'rgba(10, 14, 24, 0.82)';
+                ctx.strokeStyle = 'rgba(251, 191, 36, 0.85)';
+                ctx.lineWidth = 2;
+                const bw = 180;
+                const bh = 44;
+                const bx = viewW / 2 - bw / 2;
+                const by = 22;
+                ctx.beginPath();
+                if (ctx.roundRect) {
+                    ctx.roundRect(bx, by, bw, bh, 12);
+                } else {
+                    ctx.rect(bx, by, bw, bh);
+                }
+                ctx.fill();
+                ctx.stroke();
+
+                ctx.fillStyle = '#fde047';
+                ctx.font = '900 16px "Noto Sans KR", sans-serif';
+                ctx.textAlign = 'center';
+                ctx.textBaseline = 'middle';
+                ctx.fillText('⏸ 일시정지 중', viewW / 2, by + bh / 2 + 1);
+                ctx.restore();
+            }
+
             ctx.restore();
         }
 
         function drawBackgroundGrid() {
             ctx.save();
-            ctx.strokeStyle = 'rgba(0, 240, 255, 0.035)';
+            ctx.strokeStyle = 'rgba(0, 240, 255, 0.045)';
             ctx.lineWidth = 1;
-            const step = 120;
-            const startY = Math.max(0, Math.floor((camY - viewH / camZoom) / step) * step);
-            const endY = Math.min(WORLD_HEIGHT, camY + viewH / camZoom);
+            const halfH = (viewH / camZoom) * 0.65;
+            const startY = Math.max(0, Math.floor((camY - halfH) / 160) * 160);
+            const endY = Math.min(WORLD_HEIGHT, camY + halfH);
+
             ctx.beginPath();
-            for (let y = startY; y <= endY; y += step) {
+            for (let y = startY; y <= endY; y += 160) {
                 ctx.moveTo(0, y);
                 ctx.lineTo(WORLD_WIDTH, y);
+            }
+            for (let x = 100; x < WORLD_WIDTH; x += 200) {
+                ctx.moveTo(x, startY);
+                ctx.lineTo(x, endY);
             }
             ctx.stroke();
             ctx.restore();
@@ -1769,6 +1943,7 @@
 
             // 하단 컨트롤 버튼들
             document.getElementById('startBtn').addEventListener('click', startRace);
+            document.getElementById('pauseBtn').addEventListener('click', togglePause);
             document.getElementById('resetBtn').addEventListener('click', () => {
                 resetGame();
                 showToast('트랙과 구슬이 초기화되었습니다.');
